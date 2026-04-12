@@ -1,67 +1,74 @@
-# cred_hunter.py
+# Cred Hunter
 
 > **For authorised penetration testing and red team assessments only.**  
 > Do not run against systems you do not have explicit written permission to test.
 
-A Python 3 credential hunting script for Linux post-exploitation and local privilege escalation assessments. Searches the filesystem, running processes, environment variables, and local services for exposed credentials, private keys, and password hashes.
+A cross-platform credential hunting toolkit for post-exploitation and local privilege escalation assessments. Searches the filesystem, registry, running processes, environment variables, and local services for exposed credentials, private keys, and password hashes.
+
+| Script | Platform | Language |
+|---|---|---|
+| `cred_hunter.py` | Linux | Python 3 |
+| `cred_hunter.ps1` | Windows | PowerShell 5.1+ |
 
 ---
 
-## Features
+## Linux — `cred_hunter.py`
 
-| Category | What it checks |
+### What it checks
+
+| Category | Detail |
 |---|---|
 | **System files** | `/etc/shadow`, `/etc/passwd`, `/etc/fstab`, `/etc/mysql/`, `/etc/redis/`, etc. |
 | **SSH keys** | All user `~/.ssh/` private keys (RSA, ECDSA, Ed25519) |
-| **Shell history** | bash, zsh, fish, mysql, psql history for credential patterns |
+| **Shell history** | bash, zsh, fish, mysql, psql history scanned for credential patterns |
 | **Browser stores** | Firefox `logins.json`, Chrome/Chromium `Login Data` |
 | **Cloud credentials** | `~/.aws/credentials`, `~/.config/gcloud/`, `~/.kube/config` |
-| **Process memory** | `/proc/*/environ` — credentials leaked into running process environments |
+| **Process memory** | `/proc/*/environ` — own processes always; all processes as root |
 | **Environment vars** | Current session env for password/key/token/secret variables |
-| **Databases** | MySQL root no-password check, PostgreSQL peer auth, SQLite DB discovery |
+| **Databases** | MySQL root no-password, PostgreSQL peer auth, SQLite DB discovery |
 | **Sudo rules** | `sudo -l` for `NOPASSWD` misconfigurations |
-| **SUID/SGID** | World-executable binaries with elevated privileges |
-| **Cron jobs** | Crontab files scanned for embedded credentials |
-| **Network/VPN** | OpenVPN, WireGuard, NetworkManager config credential leakage |
-| **Recursive scan** | Common app dirs (`/var/www`, `/opt`, `/srv`, etc.) for config/source files |
+| **Cron jobs** | `/etc/cron*`, `/var/spool/cron/`, `crontab -l` scanned for credentials |
+| **Network/VPN** | OpenVPN, WireGuard, NetworkManager config files |
+| **Docker** | `~/.docker/config.json`, running container environments via `docker inspect` |
+| **Git repos** | `.git/config` files scanned for embedded credentials |
+| **Recursive scan** | `/var/www`, `/opt`, `/srv`, `/etc`, `/tmp`, `~` — config/source/log files |
 
 ### Regex patterns detected
 
-- Plaintext passwords and secrets (`password=`, `secret=`, etc.)
+- Plaintext passwords and secrets
 - API keys and auth tokens
 - AWS Access Key IDs (`AKIA...`) and Secret Keys
 - PEM/OpenSSH private key headers
 - Database connection strings (JDBC, MySQL, PostgreSQL, MongoDB, Redis, AMQP)
 - HTTP Basic Auth embedded in URLs
-- Password hashes — MD5, SHA1, SHA256, NTLM, bcrypt (`$2a$`), SHA-512 (`$6$`)
+- Password hashes — MD5, SHA1, SHA256, bcrypt (`$2a$`), SHA-512 (`$6$`)
 
----
-
-## Requirements
+### Requirements
 
 - Python 3.6+
 - No external dependencies (stdlib only)
-- Root privileges recommended for full coverage (shadow, `/proc`, SUID enumeration)
+- Root recommended for full coverage; gracefully degrades as a standard user
 
----
-
-## Usage
+### Usage
 
 ```bash
-# Full run as root (recommended)
+# Full run as root
 sudo python3 cred_hunter.py
 
-# Fast mode — skips the recursive filesystem walk
-sudo python3 cred_hunter.py --fast
+# Standard user (own home/processes only)
+python3 cred_hunter.py
 
-# Output as Markdown report to file
-sudo python3 cred_hunter.py --format markdown --output report.md
+# Fast mode — skip recursive filesystem walk
+python3 cred_hunter.py --fast
 
-# Output as JSON (useful for parsing/piping into other tools)
-sudo python3 cred_hunter.py --format json --output findings.json
+# Markdown report to file
+python3 cred_hunter.py --format markdown --output report.md
 
-# Disable colour output
-sudo python3 cred_hunter.py --no-color
+# JSON output
+python3 cred_hunter.py --format json --output findings.json
+
+# No colour (for piping / logging)
+python3 cred_hunter.py --no-color
 ```
 
 ### Options
@@ -70,65 +77,110 @@ sudo python3 cred_hunter.py --no-color
 |---|---|
 | `--output FILE` / `-o` | Write results to a file |
 | `--format FORMAT` / `-f` | Output format: `text` (default), `json`, `markdown` |
-| `--fast` | Skip slow recursive directory search |
+| `--fast` | Skip recursive directory search |
 | `--no-color` | Disable ANSI colour output |
 
 ---
 
-## Output
+## Windows — `cred_hunter.ps1`
 
-Findings are grouped by category and tagged with severity:
+### What it checks
 
-| Severity | Examples |
+| Category | Detail |
 |---|---|
-| 🔴 **Critical** | Shadow hashes, private keys, MySQL root no-password, NOPASSWD sudo |
-| 🟡 **High** | Plaintext passwords, AWS keys, process environ leaks |
-| 🔵 **Medium** | SUID binaries, SQLite databases, connection strings |
+| **Registry** | Winlogon autologon passwords, VNC stored passwords, SNMP community strings, PuTTY/WinSCP sessions |
+| **Unattended install files** | `Unattend.xml`, `autounattend.xml`, `sysprep.inf` — password fields |
+| **PowerShell history** | `ConsoleHost_history.txt` for all accessible user profiles |
+| **Credential files** | AWS, Azure, GCloud, Kubernetes, SSH keys, `.git-credentials`, Docker, FileZilla, WinSCP, MobaXterm |
+| **SAM/SYSTEM backups** | `C:\Windows\repair\` and `RegBack\` — accessible backup hive detection |
+| **Credential Manager** | `cmdkey /list` output + DPAPI blob enumeration |
+| **Environment variables** | All environment variables matching credential patterns |
+| **IIS / web configs** | `web.config`, `appsettings.json`, `wp-config.php`, `.env`, `database.yml`, etc. |
+| **Scheduled tasks** | Task command lines and XML files scanned for embedded passwords |
+| **WiFi passwords** | All saved WLAN profiles extracted via `netsh wlan show profile key=clear` |
+| **Browser stores** | Chrome, Edge, Brave, Firefox, Opera Login Data DBs flagged for extraction |
+| **GPP cpassword** | MS14-025 — `cpassword` attributes in SYSVOL Group Policy Preferences |
+| **Recursive scan** | User profile, AppData, Program Files, ProgramData, web roots, temp dirs |
 
-Text output is colour-coded in the terminal. JSON and Markdown outputs are suitable for inclusion in pentest reports.
+### Regex patterns detected
+
+- Plaintext passwords and secrets
+- API keys and auth tokens
+- AWS Access Key IDs and Secret Keys
+- PEM/OpenSSH private key headers
+- Database connection strings (JDBC, MSSQL, MySQL, MongoDB, Redis)
+- HTTP Basic Auth embedded in URLs
+- NTLM hash pairs
+- MD5, SHA1, SHA256 hashes
+- `net use` and `runas` commands with inline passwords
+
+### Requirements
+
+- PowerShell 5.1+
+- No external modules required
+- Administrator recommended for full coverage; gracefully degrades as a standard user
+
+### Usage
+
+```powershell
+# Standard run
+.\cred_hunter.ps1
+
+# Fast mode — skip recursive scan
+.\cred_hunter.ps1 -Fast
+
+# JSON output for reporting
+.\cred_hunter.ps1 -Format json -Output results.json
+
+# CSV output
+.\cred_hunter.ps1 -Format csv -Output results.csv
+
+# No colour output
+.\cred_hunter.ps1 -NoColor
+
+# Bypass execution policy if needed
+powershell -ExecutionPolicy Bypass -File .\cred_hunter.ps1
+```
+
+### Options
+
+| Flag | Description |
+|---|---|
+| `-Output <file>` | Write results to a file |
+| `-Format <format>` | Output format: `text` (default), `json`, `csv` |
+| `-Fast` | Skip recursive filesystem search |
+| `-NoColor` | Disable coloured output |
 
 ---
 
-## Example output (text mode)
+## Severity levels
 
-```
-╔══════════════════════════════════════════════╗
-║           LINUX CREDENTIAL HUNTER           ║
-║      For authorised pentest use only        ║
-╚══════════════════════════════════════════════╝
+| Severity | Examples |
+|---|---|
+| 🔴 **Critical** | Shadow hashes, private keys, SAM/SYSTEM backups, GPP cpassword, MySQL root no-password, NOPASSWD sudo, AWS keys |
+| 🟡 **High** | Plaintext passwords, tokens, process environ leaks, WiFi passwords, DPAPI blobs, PS history |
+| 🔵 **Medium** | SUID binaries, SQLite databases, connection strings, Credential Manager entries |
 
-  Started : 2026-04-10 09:15:33
-  User    : root (uid=0)
-  Host    : target-host
+---
 
-[*] Checking specific high-value files...
-[*] Checking user home directories...
-[*] Checking environment variables and /proc...
-...
+## Output formats
 
-════════════════════════════════════════════════════════════
-  RESULTS  —  47 findings across 9 categories
-════════════════════════════════════════════════════════════
+| Format | Use case |
+|---|---|
+| `text` | Interactive terminal use, colour-coded by severity |
+| `json` | Parsing, SIEM ingestion, chaining with other tools |
+| `markdown` / `csv` | Pentest report appendices, spreadsheet import |
 
-Shadow Hashes [CRITICAL]  (3 findings)
-────────────────────────────────────────────────────────────
-  [critical] /etc/shadow:2
-             svcaccount:$6$rounds=656000$...
-
-Private Key [CRITICAL]  (1 finding)
-────────────────────────────────────────────────────────────
-  [critical] /home/user/.ssh/id_rsa
-             Private key present (3247 bytes)
-...
-```
+Skipped paths (permission denied) are tracked and included in all output formats. The summary line always shows total findings, critical count, and skipped path count.
 
 ---
 
 ## Notes
 
-- Files larger than 5 MB are skipped during recursive search to avoid excessive memory use.
-- A maximum of 50 findings are displayed per category in text mode; all findings are included in JSON/Markdown output.
-- The script does not modify any files or make any network connections.
+- Files larger than 5 MB are skipped during recursive search.
+- A maximum of 50 findings are displayed per category in text mode; all findings are included in JSON/CSV/Markdown output.
+- Neither script modifies any files or makes network connections (except GPP check which reads SYSVOL).
+- Both scripts are designed to fail gracefully on permission errors rather than crash.
 
 ---
 
